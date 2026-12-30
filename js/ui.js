@@ -1,4 +1,4 @@
-import {get,all,make,put,now,fold,urlFor,status,flush,privateTypes,missionRows} from './store.js';
+import {get,all,make,put,now,fold,urlFor,status,flush} from './store.js';
 export const $=(s,p=document)=>p.querySelector(s);
 export const $$=(s,p=document)=>[...p.querySelectorAll(s)];
 export const h=v=>String(v??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
@@ -12,45 +12,18 @@ export const select=(label,key,value,options,required=false)=>`<label class="fie
 export const imageField=(label='Imagem opcional',key='image')=>`<label class="field"><span>${h(label)}</span><input type="file" name="${key}" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"></label>`;
 export const options=(arr,none='Sem vínculo')=>[['',none],...arr.map(r=>[r.id,r.name])];
 export const docName=(type,id)=>get(id)?.name||modules[type]?.label||'Documento';
-export const modules={overview:{label:'Visão geral',icon:'layout-dashboard'},notes:{label:'Notas',icon:'notebook-pen'},maps:{label:'Mapas',icon:'map'},graph:{label:'Conexões',icon:'waypoints'},missions:{label:'Registro de Missões',icon:'book-open'},adversaries:{label:'Adversários',icon:'skull'},encounters:{label:'Combates',icon:'swords'},players:{label:'Jogadores',icon:'users-round'},settings:{label:'Configurações e backup',icon:'settings-2'}};
-export const owner={note:'notes',map:'maps',mission:'missions',adversary:'adversaries',encounter:'encounters',combat:'encounters'};
-export const tabIcon=t=>({note:'file-text',map:'map',mission:'book-open',adversary:'skull',encounter:'swords',combat:'swords'}[t]||modules[t]?.icon||'file-text');
-export const ctx={mid:null,cid:null,tabs:[],active:'overview',explorer:false,navSmall:false,explorerWidth:230,theme:'dark',filter:{},expanded:new Set(),scroll:{},moduleState:{},render:()=>{},content:()=>{},persist:()=>{}};
+export const modules={overview:{label:'Visão geral',icon:'layout-dashboard'},campaigns:{label:'Campanhas',icon:'layers-3'},notes:{label:'Notas',icon:'notebook-pen'},maps:{label:'Mapas',icon:'map'},graph:{label:'Grafo de conexões',icon:'waypoints'},journal:{label:'Diário de sessões',icon:'book-open'},adversaries:{label:'Adversários',icon:'skull'},encounters:{label:'Combates',icon:'swords'},players:{label:'Jogadores',icon:'users-round'},settings:{label:'Configurações e backup',icon:'settings-2'}};
+export const owner={note:'notes',map:'maps',session:'journal',adversary:'adversaries',encounter:'encounters',combat:'encounters'};
+export const tabIcon=t=>({note:'file-text',map:'map',session:'book-open',adversary:'skull',encounter:'swords',combat:'swords'}[t]||modules[t]?.icon||'file-text');
+export const ctx={cid:null,tabs:[],active:'overview',explorer:false,navSmall:false,explorerWidth:230,theme:'dark',filter:{},expanded:new Set(),scroll:{},moduleState:{},render:()=>{},content:()=>{},persist:()=>{}};
 export const camp=()=>get(ctx.cid);
 export const tab=()=>ctx.tabs.find(t=>t.key===ctx.active)||{type:'empty',key:''};
 export const nav=()=>owner[tab().type]||tab().type;
-export function mission(){
- const r=get(ctx.mid);
- return r?.type==='mission' && r.cid===ctx.cid?r:null;
-}
-export const inCampaign=t=>privateTypes.has(t)?missionRows(t,ctx.cid,mission()?.id):all(t,ctx.cid);
-export function currentNote(id){
- const n=get(id);
- return n?.type==='note' && n.missionId===mission()?.id && !!ctx.mid && n.cid===ctx.cid ? n : null;
-}
-// Um local ou encontro global pode apontar para uma nota diferente em cada missão.
-export const boundNoteId=row=>row?.noteRefs?.find(id=>currentNote(id))||null;
-export function bindNote(row,id){
- const refs=(row.noteRefs||[]).filter(k=>get(k)&&!currentNote(k));
- if(currentNote(id))refs.push(id);
- return {...row,noteRefs:refs};
-}
-export function canOpen(type,id){
- if(type==='notes')return !!mission();
- if(type==='note')return !!currentNote(id);
- if(!Object.hasOwn(views,type))return false;
- if(Object.hasOwn(modules,type))return !id;
- return !!id&&get(id)?.type===(type==='combat'?'encounter':type);
-}
+export const inCampaign=t=>all(t,ctx.cid);
 export const views={},explorers={},hooks={},acts={};
 export const on=(name,fn)=>acts[name]=fn;
 export const run=(act,id='',el=null,event=null)=>{try{const o=acts[act]?.(id,el,event);if(o?.catch)o.catch(fail);return o}catch(e){fail(e)}};
 export function open(type,id=''){
- if(!canOpen(type,id)){
-  if(type==='notes'||type==='note'){toast('Abra a missão pelo Registro de Missões.');return open('missions')}
-  toast('Registro indisponível.');return
- }
- if(type==='note'&&innerWidth<=750)ctx.explorer=false;
  if(id&&!get(id)){toast('Este registro já foi removido.');return}
  const current=tab(),pane=$('#main');if(pane)ctx.scroll[current.key]=pane.scrollTop;
  const key=id?type+'-'+id:type;if(!ctx.tabs.some(t=>t.key===key))ctx.tabs.push({key,type,id});
@@ -106,5 +79,5 @@ export function bindUI(){
  },true);
  document.addEventListener('keydown',e=>{
  if(e.key==='Tab'){const layer=$$('.modal-layer').at(-1);if(!layer)return;const a=$$('button:not([disabled]),input,textarea,select,[tabindex="0"]',layer).filter(x=>x.offsetParent);if(e.shiftKey&&document.activeElement===a[0]){e.preventDefault();a.at(-1)?.focus()}else if(!e.shiftKey&&document.activeElement===a.at(-1)){e.preventDefault();a[0]?.focus()}}
- if($('.modal-layer'))return; if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();run('search')}if((e.ctrlKey||e.metaKey)&&e.altKey&&e.key.toLowerCase()==='n'){e.preventDefault();run('new-note')}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();toast(status.state==='saved'?'Alterações salvas neste dispositivo.':'Salvamento em andamento.')}})
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();run('search')}if((e.ctrlKey||e.metaKey)&&e.altKey&&e.key.toLowerCase()==='n'){e.preventDefault();run('new-note')}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();toast(status.state==='saved'?'Alterações salvas neste dispositivo.':'Salvamento em andamento.')}})
 }

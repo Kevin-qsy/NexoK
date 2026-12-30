@@ -93,7 +93,6 @@ export class MapHistory{
   const old=get(entry.id);if(entry.partial&&!old)return;
   const row=entry.partial?{...old,...value}:structuredClone(value);
   if(row.mapId&&!get(row.mapId))return;
-  if(row.noteRefs)row.noteRefs=row.noteRefs.filter(k=>get(k)?.type==='note');
   for(const k of ['noteId','submap','layer'])if(row[k]&&!get(row[k]))row[k]=null;
   await change({put:[row]});
  }

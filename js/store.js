@@ -12,7 +12,7 @@ export const status={state:'loading',error:''};
 const signal=()=>globalThis.dispatchEvent?.(new Event('nexo:save'));
 const request=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
 const finished=t=>new Promise((resolve,reject)=>{t.oncomplete=resolve;t.onerror=t.onabort=()=>reject(t.error||Error('Falha ao gravar os dados.'))});
-export async function init(databaseName='nexogent-local'){
+export async function init(databaseName='nexo-workspace'){
  channel?.close();db?.close();const r=indexedDB.open(databaseName,1);
  r.onupgradeneeded=()=>{const d=r.result,s=d.createObjectStore('records',{keyPath:'id'});s.createIndex('byType','type');s.createIndex('byCampaign','cid');d.createObjectStore('blobs')};
  db=await request(r);db.onversionchange=()=>db.close();records.clear();
@@ -39,47 +39,16 @@ export function clearUrls(){for(const v of urls.values())if(v.startsWith('blob:'
 export const attachment=(f,cid)=>make('attachment',{cid,name:f.name||'Imagem',mime:f.type,size:f.size});
 export async function storeImage(f,cid){if(!f||!/^image\/(png|jpe?g|gif|webp|avif)$/i.test(f.type))throw Error('Escolha uma imagem PNG, JPG, WebP, AVIF ou GIF.');const a=attachment(f,cid);await change({put:[a],blobs:[[a.id,f]]});return a.id}
 export function refIds(md=''){return [...String(md||'').matchAll(/\[\[(?:[^\]\n|]+\|)?@([\w-]+)\]\]|!\{(?:map|adversary|encounter):([\w-]+)\}|attachment:([\w-]+)/g)].map(m=>m[1]||m[2]||m[3])}
-
-export const privateTypes = new Set(['note','folder','link','graphpos','missionSpace']);
-export function missionRows(type,cid,missionId){
- if(!missionId || get(missionId)?.type!=='mission')return [];
- return all(type,cid).filter(r=>r.missionId===missionId);
-}
-export function resolveText(md,cid,missionId){
- const notes=missionRows('note',cid,missionId);
- return String(md||'').replace(/\[\[([^\]\n|]+)(?:\|@([\w-]+))?\]\]/g,(m,title,id)=>{
-  const n=id?notes.find(r=>r.id===id):notes.find(r=>fold(r.name)===fold(title.trim()));
-  return n?'[['+title.trim()+'|@'+n.id+']]':'[['+title+']]';
- });
-}
-export function saveDoc(doc,md,extra={}){
- const {cid,missionId}=doc;
- if(get(missionId)?.type!=='mission')throw Error('Abra uma missão para salvar notas.');
- const body=resolveText(md,cid,missionId);
- const targets=new Set(refIds(body).filter(k=>get(k)?.type==='note'&&get(k).missionId===missionId));
- const old=missionRows('link',cid,missionId).filter(r=>r.from===doc.id);
- const added=[...targets].filter(k=>!old.some(r=>r.to===k)).map(to=>make('link',{cid,missionId,from:doc.id,to}));
- return change({put:[{...doc,...extra,body},...added],del:old.filter(r=>!targets.has(r.to)).map(r=>r.id)});
-}
+export function resolveText(md,cid){return String(md||'').replace(/\[\[([^\]\n|]+)\]\]/g,(m,title)=>{const n=all('note',cid).find(r=>fold(r.name)===fold(title.trim()));return n?'[['+title.trim()+'|@'+n.id+']]':m})}
+export function saveDoc(doc,md,extra={}){const body=resolveText(md,doc.cid),targets=new Set(refIds(body).filter(k=>get(k)?.type==='note'&&get(k)?.cid===doc.cid)),old=all('link',doc.cid).filter(r=>r.from===doc.id),added=[...targets].filter(k=>!old.some(r=>r.to===k)).map(to=>make('link',{cid:doc.cid,from:doc.id,to}));return change({put:[{...doc,...extra,body},...added],del:old.filter(r=>!targets.has(r.to)).map(r=>r.id)})}
 export function cloneValue(v,ids){if(typeof v==='string')return ids.get(v)||v.replace(/(\|@|attachment:|!\{(?:map|adversary|encounter):)([\w-]+)/g,(m,p,k)=>p+(ids.get(k)||k));if(Array.isArray(v))return v.map(x=>cloneValue(x,ids));if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,cloneValue(x,ids)]));return v}
+export const scoped=cid=>[...records.values()].filter(r=>r.type!=='meta'&&(r.cid===cid||r.id===cid));
 export function copyRecords(items,preserve=new Set()){const selected=items.filter(r=>!preserve.has(r.id)),ids=new Map(selected.map(r=>[r.id,uid()]));return {ids,items:selected.map(r=>cloneValue(r,ids))}}
-export function relatedIds(id){const root=get(id),ids=new Set(root?[id]:[]);if(!root)return ids;
- for(let last=-1;last!==ids.size;){last=ids.size;for(const r of records.values()){const deps=[r.missionId,r.parent,r.mapId,r.encounterId,r.combatId,r.from,r.to,r.adversaryId,r.type==='graphpos'?r.noteId:null];if(deps.some(k=>k&&ids.has(k)))ids.add(r.id)}}return ids}
+export async function duplicateCampaign(cid){const selected=scoped(cid).filter(r=>r.type!=='workspace'),{items,ids}=copyRecords(selected),c=items.find(r=>r.type==='campaign');c.name+=' (cópia)';c.demo=false;for(const r of items)if(r.type==='graphpos')r.id='pos-'+r.noteId;const blobs=[];for(const a of selected.filter(r=>r.type==='attachment'&&!r.builtin))blobs.push([ids.get(a.id),await blobFor(a.id)]);await change({put:items,blobs});return c}
+export function relatedIds(id){const root=get(id),ids=new Set(root?[id]:[]);if(!root)return ids;if(root.type==='campaign')scoped(id).forEach(r=>ids.add(r.id));
+ for(let last=-1;last!==ids.size;){last=ids.size;for(const r of records.values()){const deps=[r.parent,r.mapId,r.encounterId,r.combatId,r.from,r.to,r.adversaryId,r.type==='graphpos'?r.noteId:null];if(deps.some(k=>k&&ids.has(k)))ids.add(r.id)}}return ids}
 export function deleteRecords(id){const ids=relatedIds(id),updates=[],dropBlobs=[];for(const r of records.values()){if(ids.has(r.id)){if(r.type==='attachment')dropBlobs.push(r.id);continue}const obj={...r};let changed=false;if(r.type==='meta'&&ids.has(r.cid)){obj.cid=null;changed=true}for(const k of ['noteId','submap','layer','sourceId','cover','art','image'])if(ids.has(obj[k])){obj[k]=null;changed=true}
- if(r.type==='mission'&&r.playerIds.some(k=>ids.has(k))){
-  obj.playerIds=r.playerIds.filter(k=>!ids.has(k));changed=true;
- }
- if(r.noteRefs&&r.noteRefs.some(k=>ids.has(k))){
-  obj.noteRefs=r.noteRefs.filter(k=>!ids.has(k));changed=true;
- }
- if(r.type==='missionSpace'){
-  obj.expanded=r.expanded.filter(k=>!ids.has(k));
-  obj.noteIds=r.noteIds.filter(k=>!ids.has(k));
-  if(ids.has(obj.last))obj.last=null;
-  changed=obj.expanded.length!==r.expanded.length||obj.noteIds.length!==r.noteIds.length||r.last!==obj.last;
- }
- if(r.type==='workspace'&&ids.has(r.activeMissionId)){obj.activeMissionId=null;changed=true}
- if(r.type==='note'){const body=String(r.body||'').replace(/\[\[([^\]\n|]*)\|@([\w-]+)\]\]/g,(m,n,k)=>ids.has(k)?get(k)?.name||n:m).replace(/!\{(?:map|adversary|encounter):([\w-]+)\}/g,(m,k)=>ids.has(k)?'['+(get(k)?.name||'Registro')+' removido]':m);if(body!==r.body){obj.body=body;changed=true}}if(changed)updates.push(obj)}return change({put:updates,del:[...ids],dropBlobs})}
+ if(r.type==='note'||r.type==='session'){const body=String(r.body||'').replace(/\[\[([^\]\n|]*)\|@([\w-]+)\]\]/g,(m,n,k)=>ids.has(k)?get(k)?.name||n:m).replace(/!\{(?:map|adversary|encounter):([\w-]+)\}/g,(m,k)=>ids.has(k)?'['+(get(k)?.name||'Registro')+' removido]':m);if(body!==r.body){obj.body=body;changed=true}}if(changed)updates.push(obj)}return change({put:updates,del:[...ids],dropBlobs})}
 export const TYPES=['Brutamontes','Horda','Líder','Lacaio','Atirador','Oportunista','Manipulador','Solo','Comum','Assistente'];
 export const emptyAdv=()=>({name:'',tier:'',role:'',description:'',tactics:'',category:'',tags:'',difficulty:'',major:'',severe:'',hp:'',stress:'',attackMod:'',attackName:'',range:'',damage:'',damageType:'',image:null,experiences:[],features:[],original:''});
 export function advData(r){const children=type=>all(type).filter(c=>c.adversaryId===r.id).sort((a,b)=>a.order-b.order);return {...r,experiences:children('experience'),features:children('feature')}}
@@ -91,3 +60,5 @@ export const combatFor=id=>all('combat').find(r=>r.encounterId===id);
 export async function startEncounter(id){const e=get(id);let c=combatFor(id);if(!c){c=make('combat',{cid:e.cid,encounterId:id,status:'active'});const list=all('member',e.cid).filter(r=>r.encounterId===id&&get(r.adversaryId)).flatMap(r=>makeInstances(e,c,get(r.adversaryId),r.count));await put(c,...list)}else if(c.status==='finished')await put({...c,status:'active'});return c.id}
 export const stateName=id=>({active:'Em andamento',finished:'Encerrado'}[combatFor(id)?.status]||'Preparado');
 export function toggleMark(r,key,i){const marks=new Set(r[key]||[]);marks.has(i)?marks.delete(i):marks.add(i);return {...r,[key]:[...marks].sort((a,b)=>a-b)}}
+export const newCampaign=(name,description='')=>make('campaign',{name,description,cover:null,demo:false});
+

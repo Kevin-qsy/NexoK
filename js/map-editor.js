@@ -1,5 +1,5 @@
 import {all,get,put,change,fold} from './store.js';
-import {$,$$,ctx,tab,on,run,open,mission,boundNoteId,bindNote,inCampaign,h,ic,head,action,iconBtn,field,select,options,modal,confirm,toast,pop,item,hydrate,fail,searchBox} from './ui.js';
+import {$,$$,ctx,tab,on,run,open,h,ic,head,action,iconBtn,field,select,options,modal,confirm,toast,pop,item,hydrate,fail,searchBox} from './ui.js';
 import {categories,symbols,findSymbols,symbolIcon} from './map-symbols.js';
 import {CELL,isBoard,defaultCamera,clamp,color,roadStyles,mapItems,layerList,makeBoard,makeSymbol,makeRoad,cloneElement,MapHistory,screenToWorld,zoomAround,centerCamera,boundsOf} from './map-model.js';
 import {svgKey,defs,gridRect,objectSVG,strokeData} from './map-render.js';
@@ -16,19 +16,19 @@ const current=()=>{const m=get(tab().id);return isBoard(m)?m:null};
 let mounted;
 const active=()=>mounted?.canvas.isConnected&&current()?.id===mounted.map.id?mounted:null;
 
-export function boardForm(id,cell='0,0'){
- if(!ctx.cid)return;
+export function boardForm(id){
+ if(!ctx.cid){run('new-campaign');return}
  const old=id?get(id):null;
- modal({title:old?'Editar submapa':'Criar submapa',body:field('Nome do mapa','name',old?.name||'',{required:true,placeholder:'Nome da região ou localidade'})+
+ modal({title:old?'Editar mapa':'Criar mapa',body:field('Nome do mapa','name',old?.name||'',{required:true,placeholder:'Nome da região ou localidade'})+
   field('Descrição','description',old?.description||'',{area:true})+(!old?'<p class="hint">O mapa começa com uma grade quadrada. Você pode expandir o desenho em qualquer direção.</p>':''),
-  submit:old?'Salvar':'Criar submapa',onSubmit:async d=>{
+  submit:old?'Salvar':'Criar mapa',onSubmit:async d=>{
    const name=d.name.trim();if(!name)throw Error('Informe o nome do mapa.');
    if(old){await put({...get(old.id),name,description:d.description});open('map',old.id);return}
-   const {map,layer}=makeBoard(ctx.cid,name,d.description);map.cell=cell;
+   const {map,layer}=makeBoard(ctx.cid,name,d.description);
    await change({put:[map,layer]});if(innerWidth>750)ctx.explorer=true;open('map',map.id);toast('Mapa criado.');
   }});
 }
-on('create-board',key=>boardForm(null,key||'0,0'));
+on('create-board',()=>boardForm());
 export function boardPalette(map){
  const s=state(map);
  return '<div class="explorer-title"><strong>Biblioteca de ícones</strong>'+iconBtn('explorer','Recolher biblioteca','panel-left-close')+'</div>'+
@@ -58,7 +58,7 @@ const tools=[
 const toolButton=([key,title,icon])=>'<button type="button" data-board-tool="'+key+'" aria-label="'+title+'" title="'+title+'">'+ic(icon,16)+'<span>'+title+'</span></button>';
 export function boardView(map){
  const prefix=svgKey();
- return head(map.name,action('world-return','Voltar ao hexágono','arrow-left','button',map.cell)+action('map-layers','Camadas','layers-3','button',map.id)+iconBtn('map-menu','Opções do mapa','ellipsis',map.id))+
+ return head(map.name,action('map-layers','Camadas','layers-3','button',map.id)+iconBtn('map-menu','Opções do mapa','ellipsis',map.id))+
   '<section class="atlas-editor" id="atlas-editor" data-map="'+h(map.id)+'"><div class="atlas-tools" role="toolbar" aria-label="Ferramentas do mapa">'+tools.map(toolButton).join('')+
   '<div class="atlas-tools-end">'+toolButton(['grid','Exibir grade','grid-2x2'])+toolButton(['properties','Propriedades','panel-right'])+'</div></div>'+
   '<div class="atlas-layout"><div class="atlas-stage"><svg id="atlas-canvas" role="group" tabindex="0" aria-label="Área de edição do mapa" data-prefix="'+prefix+'" preserveAspectRatio="none">'+
@@ -81,8 +81,8 @@ function inspectorContent(m,s,selected){
  let relations='';
  if(selected){
   relations=select('Camada','layer',value.layer,options(layerList(m),'Sem camada'))+
-   (mission()?select('Nota vinculada','noteId',boundNoteId(value),options(inCampaign('note'))):'')+
-   (!mission()?'':boundNoteId(value)?action('open-record','Abrir nota vinculada','file-text','text-btn',boundNoteId(value)):action('note-from-pin','Criar nota vinculada','file-plus','text-btn',value.id))+
+   select('Nota vinculada','noteId',value.noteId,options(all('note',m.cid)))+
+   (value.noteId?action('open-record','Abrir nota vinculada','file-text','text-btn',value.noteId):action('note-from-pin','Criar nota vinculada','file-plus','text-btn',value.id))+
    select('Submapa','submap',value.submap,options(all('map',m.cid).filter(a=>a.id!==m.id)))+
    (value.submap?action('open-record','Abrir submapa','map','text-btn',value.submap):'')+
    '<div class="atlas-item-actions">'+toolButton(['front','Trazer para frente','bring-to-front'])+toolButton(['back','Enviar para trás','send-to-back'])+
@@ -223,7 +223,7 @@ export function bindBoard(map){
   if(k==='name'){v=v.trim();if(!v){input.value=r.name;return}}
   if(['layer','noteId','submap'].includes(k))v=v||null;
   if(r[k]===v)return;
-  commit(r.id,k==='noteId'?bindNote(r,v):{...r,[k]:v},['noteId','submap','layer'].includes(k));
+  commit(r.id,{...r,[k]:v},['noteId','submap','layer'].includes(k));
  }
  let textTimer=null,editing=null;
  function saveEditing(){
@@ -356,7 +356,7 @@ addEventListener('pagehide',()=>mounted?.cleanup());
 on('board-item',(id,el)=>{
  const r=get(id),m=get(r?.mapId);if(!r||!m)return;
  pop(el,'<div class="pin-info"><b>'+h(r.name)+'</b>'+(r.description?'<p>'+h(r.description)+'</p>':'')+'</div>'+
-  (boundNoteId(r)?item('open-record','Abrir nota vinculada','file-text',boundNoteId(r)):'')+(r.submap?item('open-record','Abrir submapa','map',r.submap):'')+item('edit-board-item','Editar no mapa','pencil',id));
+  (r.noteId?item('open-record','Abrir nota vinculada','file-text',r.noteId):'')+(r.submap?item('open-record','Abrir submapa','map',r.submap):'')+item('edit-board-item','Editar no mapa','pencil',id));
 });
 on('edit-board-item',id=>{const r=get(id),m=get(r?.mapId);if(!isBoard(m))return;Object.assign(state(m),{selected:id,props:true,tool:'select',camera:{x:r.x,y:r.y,zoom:1}});open('map',m.id)});
 document.addEventListener('keydown',e=>{const el=e.target.closest('[data-act="board-item"]');if(el&&['Enter',' '].includes(e.key)){e.preventDefault();run('board-item',el.dataset.id,el)}});

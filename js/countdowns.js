@@ -13,7 +13,7 @@ let campaignId;
 
 function current(id) {
   const row = get(id);
-  if (row?.type !== 'countdown' || row.cid !== ctx.cid) throw Error('Contagem indisponível nesta Guilda.');
+  if (row?.type !== 'countdown' || row.cid !== ctx.cid) throw Error('Contagem indisponível nesta campanha.');
   return row;
 }
 
@@ -167,7 +167,7 @@ export function syncCountdownPanel() {
 }
 
 on('countdowns', () => {
-  if (!camp()) return toast('Abra a Guilda para usar as contagens.');
+  if (!camp()) return toast('Selecione ou crie uma campanha para usar as contagens.');
   if (panel) return closePanel(true);
   campaignId = ctx.cid;
   panel = document.createElement('section');
@@ -237,7 +237,7 @@ on('countdown-menu', (id,button) => {
     item('countdown-edit','Editar','pencil',id) + item('countdown-delete','Excluir','trash-2',id,true));
 });
 on('countdown-delete', id => confirm('Excluir “' + current(id).name + '”?',
-  'A contagem será excluída da Guilda.', () => save({del:[current(id).id]})));
+  'A contagem será excluída desta campanha.', () => save({del:[current(id).id]})));
 
 function countdownForm(id) {
   const row = id ? current(id) : make('countdown', {
@@ -269,7 +269,7 @@ function countdownForm(id) {
       const name = data.name.trim(), start = Number(data.start);
       if (!name) throw Error('Informe o nome da contagem.');
       if (!Number.isSafeInteger(start) || start < 1) throw Error('Use um total inteiro e positivo.');
-      if (row.cid !== ctx.cid || !camp()) throw Error('Abra a Guilda.');
+      if (row.cid !== ctx.cid || !camp()) throw Error('Abra a campanha da contagem.');
       const latest = id ? current(id) : row;
       const updated = {...latest, name, kind:data.kind, mode:data.mode, effect:data.effect.trim(), start};
       if (!id || start !== latest.start) {
